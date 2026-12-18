@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from 'react'
 import {
   LayoutDashboard,
@@ -13,8 +12,9 @@ import {
   Clock,
   CheckCircle,
   MapPin,
-  MoreHorizontal,
-  X
+  X,
+  Edit,
+  Trash2
 } from 'lucide-react'
 
 function App() {
@@ -23,6 +23,17 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [isEditing, setIsEditing] = useState(false)
+  const [editingId, setEditingId] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [form, setForm] = useState({
+    company: '',
+    position: '',
+    location: '',
+    status: 'Applied',
+    jobUrl: '',
+    notes: ''
+  })
 
   // Load applications from MongoDB
   useEffect(() => {
@@ -49,52 +60,165 @@ function App() {
     fetchApplications()
   }, [])
 
-  // Add new application
+  // Open the form for a new application
+  const openNewForm = () => {
+    setIsEditing(false)
+    setEditingId(null)
+    setForm({
+      company: '',
+      position: '',
+      location: '',
+      status: 'Applied',
+      jobUrl: '',
+      notes: ''
+    })
+    setShowForm(true)
+  }
+
+  // Open the form pre-filled for editing an existing application
+  const handleEdit = (app) => {
+    setIsEditing(true)
+    setEditingId(app._id)
+    setForm({
+      company: app.company || '',
+      position: app.position || '',
+      location: app.location || '',
+      status: app.status || 'Applied',
+      jobUrl: app.jobUrl || '',
+      notes: app.notes || ''
+    })
+    setShowForm(true)
+  }
+
+  // Close the form (cancels editing, resets form)
+  const closeForm = () => {
+    setShowForm(false)
+    setIsEditing(false)
+    setEditingId(null)
+    setForm({
+      company: '',
+      position: '',
+      location: '',
+      status: 'Applied',
+      jobUrl: '',
+      notes: ''
+    })
+  }
+
+  // Add new application (create) or update existing (edit)
   const handleSubmit = async (e) => {
     e.preventDefault()
     setSaving(true)
     setError('')
 
-    const formData = new FormData(e.target)
-
     const newApplication = {
-      company: formData.get('company'),
-      position: formData.get('position'),
-      location: formData.get('location'),
-      status: formData.get('status'),
-      jobUrl: formData.get('jobUrl'),
-      notes: formData.get('notes')
+      company: form.company,
+      position: form.position,
+      location: form.location,
+      status: form.status,
+      jobUrl: form.jobUrl,
+      notes: form.notes
     }
 
     try {
-      const response = await fetch(
-        'http://localhost:5000/api/applications',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(newApplication)
-        }
-      )
+      let response
+      if (isEditing && editingId) {
+        // Editing an existing application → PUT
+        response = await fetch(
+          `http://localhost:5000/api/applications/${editingId}`,
+          {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(newApplication)
+          }
+        )
+      } else {
+        // Creating a new application → POST
+        response = await fetch(
+          'http://localhost:5000/api/applications',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(newApplication)
+          }
+        )
+      }
 
       const result = await response.json()
 
       if (response.ok && result.success) {
-        setApplications((prev) => [result.data, ...prev])
+        if (isEditing && editingId) {
+          // Update the existing application in state
+          setApplications((prev) =>
+            prev.map((app) =>
+              app._id === editingId ? { ...app, ...result.data } : app
+            )
+          )
+        } else {
+          // Add the new application
+          setApplications((prev) => [...prev, result.data])
+        }
+        // Reset form and editing state
+        setForm({
+          company: '',
+          position: '',
+          location: '',
+          status: 'Applied',
+          jobUrl: '',
+          notes: ''
+        })
+        setIsEditing(false)
+        setEditingId(null)
         setShowForm(false)
-        e.target.reset()
-        alert('Application added successfully!')
+        alert('Application saved successfully!')
       } else {
         setError(
           result.message ||
-          'Could not save application. Please check the details.'
+            'Could not save application. Please check the details.'
         )
       }
     } catch (error) {
       setError('Server connection failed. Please try again.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  // Delete an application by id
+  const handleDelete = async (id) => {
+    if (
+      !window.confirm(
+        'Are you sure you want to delete this application?'
+      )
+    ) {
+      return
+    }
+
+    setDeleting(true)
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/applications/${id}`,
+        {
+          method: 'DELETE'
+        }
+      )
+
+      if (response.ok) {
+        setApplications((prev) =>
+          prev.filter((app) => app._id !== id)
+        )
+        alert('Application deleted.')
+      } else {
+        setError('Failed to delete application.')
+      }
+    } catch (error) {
+      setError('Server connection failed. Please try again.')
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -208,7 +332,7 @@ function App() {
 
           <button
             className="add-button"
-            onClick={() => setShowForm(!showForm)}
+            onClick={openNewForm}
           >
             <Plus size={19} />
             Add Application
@@ -260,12 +384,13 @@ function App() {
           {showForm && (
             <div className="application-form">
               <div className="section-heading">
-                <h2>Add New Application</h2>
-
+                <h2>
+                  {isEditing ? 'Edit Application' : 'Add New Application'}
+                </h2>
                 <button
                   type="button"
                   className="more-button"
-                  onClick={() => setShowForm(false)}
+                  onClick={closeForm}
                   aria-label="Close form"
                 >
                   <X size={20} />
@@ -278,6 +403,10 @@ function App() {
                   name="company"
                   placeholder="Company Name"
                   required
+                  value={form.company}
+                  onChange={(e) =>
+                    setForm({ ...form, company: e.target.value })
+                  }
                 />
 
                 <input
@@ -285,15 +414,29 @@ function App() {
                   name="position"
                   placeholder="Job Position"
                   required
+                  value={form.position}
+                  onChange={(e) =>
+                    setForm({ ...form, position: e.target.value })
+                  }
                 />
 
                 <input
                   type="text"
                   name="location"
                   placeholder="Location"
+                  value={form.location}
+                  onChange={(e) =>
+                    setForm({ ...form, location: e.target.value })
+                  }
                 />
 
-                <select name="status" defaultValue="Applied">
+                <select
+                  name="status"
+                  value={form.status}
+                  onChange={(e) =>
+                    setForm({ ...form, status: e.target.value })
+                  }
+                >
                   <option value="Applied">Applied</option>
                   <option value="Interview">Interview</option>
                   <option value="Offer">Offer</option>
@@ -304,12 +447,18 @@ function App() {
                   type="url"
                   name="jobUrl"
                   placeholder="Job URL (optional)"
+                  value={form.jobUrl}
+                  onChange={(e) =>
+                    setForm({ ...form, jobUrl: e.target.value })
+                  }
                 />
 
                 <textarea
                   name="notes"
                   placeholder="Notes (optional)"
                   rows="3"
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
                 />
 
                 <button type="submit" disabled={saving}>
@@ -327,7 +476,7 @@ function App() {
 
             <button
               className="view-button"
-              onClick={() => setShowForm(!showForm)}
+              onClick={openNewForm}
             >
               <Plus size={16} />
               Add Application
@@ -397,9 +546,17 @@ function App() {
                       <td>
                         <button
                           className="more-button"
-                          aria-label="More options"
+                          aria-label="Edit application"
+                          onClick={() => handleEdit(application)}
                         >
-                          <MoreHorizontal size={19} />
+                          <Edit size={19} />
+                        </button>
+                        <button
+                          className="more-button"
+                          aria-label="Delete application"
+                          onClick={() => handleDelete(application._id)}
+                        >
+                          <Trash2 size={19} />
                         </button>
                       </td>
                     </tr>
